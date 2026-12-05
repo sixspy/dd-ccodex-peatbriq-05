@@ -19,6 +19,9 @@ from backend import (
     peat_rules,
     policy,
     press_batch_flow,
+    scale_link,
+    scale_lock,
+    scale_ton_flow,
     ship_flow,
     stack_flow,
     store,
@@ -39,6 +42,7 @@ def db():
         identity.ensure_demo_staff(_CONN)
         calorimeter_stub.ensure(_CONN)
         moisture_stub.ensure(_CONN)
+        scale_link.ensure(_CONN)
         _CONN.commit()
     return _CONN
 
@@ -126,6 +130,7 @@ def api_dashboard(authorization: str | None = Header(default=None)):
         "ship": ship_flow.ship_board(conn),
         "calorimeter": calorimeter_stub.get_state(conn),
         "moisture_meter": moisture_stub.get_state(conn),
+        "scale": scale_ton_flow.scale_board(conn),
     }
 
 
@@ -541,6 +546,125 @@ class StubCalBody(BaseModel):
 class StubMoistBody(BaseModel):
     linked: bool
     last_pct: float | None = None
+
+
+class StubScaleBody(BaseModel):
+    linked: bool
+    last_tons: float | None = None
+
+
+@app.get("/api/stubs/scale")
+def api_stub_scale(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return scale_link.get_state(db())
+
+
+@app.patch("/api/stubs/scale")
+def api_patch_scale(body: StubScaleBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    try:
+        return scale_link.set_state(
+            db(), linked=body.linked, last_tons=body.last_tons, actor=user["login_name"]
+        )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+# ---------- 班末过磅吨账（peatbriq-05） ----------
+class ScaleTonBody(BaseModel):
+    record_code: str
+    shift_id: int
+    tons: float
+    source: str = "estimate"
+    as_formal: bool = False
+    holder: str = ""
+
+
+class ScaleLockBody(BaseModel):
+    shift_id: int
+    holder: str
+
+
+class PromoteBody(BaseModel):
+    holder: str = ""
+
+
+@app.get("/api/scale-tons")
+def api_scale_tons(
+    authorization: str | None = Header(default=None),
+    shift_id: int | None = None,
+):
+    actor_from(authorization)
+    return scale_ton_flow.list_ton_records(db(), shift_id)
+
+
+@app.post("/api/scale-tons")
+def api_scale_ton(body: ScaleTonBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    holder = body.holder or user["login_name"]
+    try:
+        return scale_ton_flow.record_ton(
+            db(),
+            record_code=body.record_code,
+            shift_id=body.shift_id,
+            tons=body.tons,
+            source=body.source,
+            as_formal=body.as_formal,
+            holder=holder,
+            actor=user["login_name"],
+        )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.post("/api/scale-tons/{record_id}/promote")
+def api_promote_ton(record_id: int, body: PromoteBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    holder = body.holder or user["login_name"]
+    try:
+        return scale_ton_flow.promote_shadow(
+            db(), record_id=record_id, holder=holder, actor=user["login_name"]
+        )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.get("/api/scale/board")
+def api_scale_board(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return scale_ton_flow.scale_board(db())
+
+
+@app.get("/api/scale/reconcile")
+def api_scale_reconcile(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return scale_ton_flow.reconcile(db())
+
+
+@app.post("/api/scale-locks/shift")
+def api_scale_lock_acquire(body: ScaleLockBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    holder = body.holder or user["login_name"]
+    try:
+        return scale_lock.acquire(db(), body.shift_id, holder)
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.delete("/api/scale-locks/shift")
+def api_scale_lock_release(body: ScaleLockBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    holder = body.holder or user["login_name"]
+    try:
+        return scale_lock.release(db(), body.shift_id, holder)
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.get("/api/scale-locks")
+def api_scale_lock_state(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    return scale_lock.list_state(db())
 
 
 @app.get("/api/stubs/calorimeter")

@@ -60,9 +60,15 @@ def require_holder(conn, lock_name: str, actor: str) -> dict:
 
 
 def list_state(conn) -> dict:
+    from backend import scale_lock
+
+    scale = scale_lock.list_state(conn)
     return {
         "holders": store.fetchall(conn, "SELECT * FROM mutex_holders"),
         "traces": store.fetchall(
             conn, "SELECT * FROM mutex_traces ORDER BY id DESC LIMIT 80"
-        ),
+        )
+        + scale["traces"],
+        "scale_holders": scale["holders"],
+        "scale_traces": scale["traces"],
     }

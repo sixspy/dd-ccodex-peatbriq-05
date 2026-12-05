@@ -44,12 +44,17 @@ python scripts/loc_count.py
 3. 机次未结批 → 禁止出具**正式**热值证（影子证可试算）  
 4. 无合格正式热值证 → 禁止垛入库与发运扣吨  
 5. 外置氧弹热量计 / 含水快测仪默认为空桩，须联机或手工录入并留痕
+6. 皮带秤空读（未联机）→ 正式吨表**一笔不增**；班末估算吨只许进**影子吨匣**，
+   接通回执落地并齐套后才原子迁入正式栏；纸卡 / 口头吨不得直抬正式栏（peatbriq-05）
+7. 同机次过磅写口由**秤读吨位锁**串行化，落败工班只留痕不落行，杜绝双估双成
 
 ## 后端模块（≥5）
 
 `cut_flow` `dry_flow` `press_batch_flow` `calorific_flow` `stack_flow` `ship_flow`  
-`calorimeter_stub` `moisture_stub` · `store` `identity` `mutex` `policy` · `peat_rules` `domain_ref`
+`calorimeter_stub` `moisture_stub` `scale_link` · `store` `identity` `mutex` `scale_lock`
+`policy` · `peat_rules` `domain_ref` · `scale_ton_flow`
 
 ## 前端视图（≥3）
 
-总览、湿基采掘、晾晒含水、机次结批、热值检定、垛码入库、发运扣垛、外置空桩（8 页）
+班末过磅、班末对账、总览、湿基采掘、晾晒含水、机次结批、热值检定、垛码入库、
+发运扣垛、外置空桩、登录（11 页；顶栏页序过磅页居首）

@@ -30,3 +30,12 @@ def auth(client):
     assert r.status_code == 200, r.text
     token = r.json()["token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture()
+def foreman_headers(client):
+    """第二个可写工班（过磅值班长），用于秤读吨位锁争用。"""
+    r = client.post("/api/login", json={"login_name": "foreman", "password": "peat-demo"})
+    assert r.status_code == 200, r.text
+    token = r.json()["token"]
+    return {"Authorization": f"Bearer {token}"}

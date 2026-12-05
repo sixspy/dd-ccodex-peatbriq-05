@@ -56,6 +56,12 @@
           <span class="muted">垛位 ${dash.stack.stack_count}</span></div>
         <div class="card"><h2>累计发运</h2><div class="stat">${dash.ship.shipped_tons}</div>
           <span class="muted">扣垛吨</span></div>
+        <div class="card"><h2>班末过磅</h2>
+          <p>正式吨：<span class="stat">${dash.scale.formal_tons_total}</span></p>
+          <p>影子吨（估算）：<span class="stat">${dash.scale.shadow_tons_total}</span></p>
+          <p>皮带秤：<span class="badge ${dash.scale.scale_link?.linked ? "ok" : "warn"}">${dash.scale.scale_link?.linked ? "已接通" : "空读"}</span></p>
+          <p class="muted">影子吨不并入正式口径</p>
+        </div>
         <div class="card"><h2>外置仪器</h2>
           <p>热量计：<span class="badge ${dash.calorimeter.linked ? "ok" : "warn"}">${dash.calorimeter.linked ? "已联" : "空桩"}</span></p>
           <p>含水仪：<span class="badge ${dash.moisture_meter.linked ? "ok" : "warn"}">${dash.moisture_meter.linked ? "已联" : "空桩"}</span></p>
@@ -512,6 +518,190 @@
     };
   }
 
+  async function renderWeigh() {
+    const [scale, shifts, rows] = await Promise.all([
+      API.get("/api/stubs/scale"),
+      API.get("/api/shifts"),
+      API.get("/api/scale-tons"),
+    ]);
+    const linked = !!scale.linked;
+    const shiftOpts = shifts
+      .map((s) => `<option value="${s.id}">${s.shift_code}</option>`)
+      .join("");
+    const formalRows = rows.filter((r) => !r.is_shadow && r.status === "正式");
+    const shadowRows = rows.filter((r) => r.is_shadow && r.status === "影子");
+    main.innerHTML = `
+      <div class="card">
+        <h2>皮带秤联检</h2>
+        <p>秤态：
+          <span class="badge ${linked ? "ok" : "warn"}">${linked ? "已接通" : "空读（空桩）"}</span>
+          <span class="muted">最近读吨 ${scale.last_tons ?? "—"} t</span>
+        </p>
+        <form class="inline" id="form-scale">
+          <label><input name="linked" type="checkbox" ${linked ? "checked" : ""}/> 联机</label>
+          <label>读吨<input name="last_tons" type="number" step="0.1" value="${scale.last_tons ?? 20}" /></label>
+          <button type="submit">发接通回执</button>
+        </form>
+        <p class="muted">空读时正式过磅写路径封闭，纸卡 / 口头吨一律不得抬正式栏。</p>
+      </div>
+      <div class="grid">
+        <div class="card" data-formal-gate="${linked ? "open" : "closed"}">
+          <h2>正式过磅（单一写路径）</h2>
+          <form class="inline" id="form-formal-ton">
+            <label>过磅单<input name="record_code" required /></label>
+            <label>机次<select name="shift_id">${shiftOpts}</select></label>
+            <label>秤读吨<input name="tons" type="number" step="0.1" required /></label>
+            <button type="submit" ${linked ? "" : "disabled"}>正式过磅</button>
+          </form>
+          <p class="muted" data-formal-hint>${
+            linked
+              ? "接通回执在有效期，正式吨随核验同事务入账。"
+              : "空读：正式表单已禁用，估算吨只能先入影子吨匣。"
+          }</p>
+          <div data-formal-column>
+            <h3>正式吨栏</h3>
+            ${tableFrom(formalRows, [
+              { key: "record_code", label: "过磅单" },
+              { key: "shift_code", label: "机次" },
+              { key: "tons", label: "正式吨" },
+              { key: "source", label: "来源" },
+              { key: "status", label: "状态" },
+            ])}
+          </div>
+        </div>
+        <div class="card" data-shadow-box>
+          <h2>影子吨匣（估算专用）</h2>
+          <form class="inline" id="form-shadow-ton">
+            <label>估算单<input name="record_code" required /></label>
+            <label>机次<select name="shift_id">${shiftOpts}</select></label>
+            <label>估算吨<input name="tons" type="number" step="0.1" required /></label>
+            <button type="submit" class="secondary">估入影子匣</button>
+          </form>
+          <p class="muted">估算吨不计正式口径；接通齐套后逐笔原子迁入。</p>
+          ${tableFrom(
+            shadowRows.map((r) => ({ ...r, _id: r.id })),
+            [
+              { key: "record_code", label: "估算单" },
+              { key: "shift_code", label: "机次" },
+              { key: "tons", label: "影子吨" },
+              { key: "status", label: "状态" },
+            ]
+          )}
+          <div id="shadow-promote"></div>
+        </div>
+      </div>`;
+    document.getElementById("form-scale").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      try {
+        await API.patch("/api/stubs/scale", {
+          linked: fd.get("linked") === "on",
+          last_tons: parseFloat(fd.get("last_tons")),
+        });
+        flash("皮带秤联检态已更新", "ok");
+        renderWeigh();
+      } catch (e) {
+        flash(e.message, "err");
+      }
+    };
+    const formalForm = document.getElementById("form-formal-ton");
+    if (formalForm) {
+      formalForm.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        try {
+          await API.post("/api/scale-tons", {
+            record_code: fd.get("record_code"),
+            shift_id: parseInt(fd.get("shift_id"), 10),
+            tons: parseFloat(fd.get("tons")),
+            source: "formal",
+          });
+          flash("正式吨已随秤核验入账", "ok");
+          renderWeigh();
+        } catch (e) {
+          flash(e.message, "err");
+        }
+      };
+    }
+    document.getElementById("form-shadow-ton").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      try {
+        await API.post("/api/scale-tons", {
+          record_code: fd.get("record_code"),
+          shift_id: parseInt(fd.get("shift_id"), 10),
+          tons: parseFloat(fd.get("tons")),
+          source: "estimate",
+        });
+        flash("估算吨已入影子吨匣（非正式）", "ok");
+        renderWeigh();
+      } catch (e) {
+        flash(e.message, "err");
+      }
+    };
+    const promoteBox = document.getElementById("shadow-promote");
+    if (linked) {
+      shadowRows.forEach((r) => {
+        const b = el("button", "", `迁入正式栏 ${r.record_code}`);
+        b.type = "button";
+        b.onclick = async () => {
+          try {
+            await API.post(`/api/scale-tons/${r.id}/promote`, {});
+            flash("影子吨已原子迁入正式栏", "ok");
+            renderWeigh();
+          } catch (e) {
+            flash(e.message, "err");
+          }
+        };
+        promoteBox.appendChild(b);
+      });
+    }
+  }
+
+  async function renderReconcile() {
+    const [board, recon] = await Promise.all([
+      API.get("/api/scale/board"),
+      API.get("/api/scale/reconcile"),
+    ]);
+    const linked = board.scale_link && board.scale_link.linked;
+    main.innerHTML = `
+      <div class="card" data-reconcile-board>
+        <h2>班末对账口径</h2>
+        <div class="grid">
+          <div><div class="stat">${board.formal_tons_total}</div><span class="muted">正式吨合计（秤读）</span></div>
+          <div><div class="stat">${board.shadow_tons_total}</div><span class="muted">影子吨合计（估算）</span></div>
+          <div><span class="badge ${linked ? "ok" : "warn"}">${linked ? "秤已接通" : "秤空读"}</span></div>
+        </div>
+        <p class="muted">影子吨不并入正式口径；有影子无正式的机次即估算顶替争议。</p>
+      </div>
+      <div class="card">
+        <h2>机次对账明细</h2>
+        ${tableFrom(recon.shifts || [], [
+          { key: "shift_code", label: "机次" },
+          { key: "formal_tons", label: "正式吨" },
+          { key: "shadow_tons", label: "影子吨" },
+          { key: "record_count", label: "笔数" },
+          {
+            key: "estimate_reliance",
+            label: "估算顶替",
+            fmt: (r) =>
+              r.estimate_reliance
+                ? "<span class='badge warn'>争议·估算顶正式</span>"
+                : "<span class='badge ok'>正式口径齐套</span>",
+          },
+        ])}
+      </div>
+      <div class="card">
+        <h2>秤读吨位锁痕迹</h2>
+        ${tableFrom(board.records_recent || [], [
+          { key: "record_code", label: "单号" },
+          { key: "tons", label: "吨" },
+          { key: "source", label: "来源" },
+          { key: "status", label: "正式/影子" },
+        ])}
+      </div>`;
+  }
+
   async function renderStubs() {
     const cal = await API.get("/api/stubs/calorimeter");
     const moist = await API.get("/api/stubs/moisture");
@@ -574,6 +764,8 @@
 
   const routes = {
     home: renderHome,
+    weigh: renderWeigh,
+    reconcile: renderReconcile,
     cut: renderCut,
     dry: renderDry,
     press: renderPress,

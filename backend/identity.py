@@ -15,16 +15,20 @@ def hash_pass(raw: str) -> str:
 
 
 def ensure_demo_staff(conn) -> None:
-    if store.fetchone(conn, "SELECT id FROM staff_accounts WHERE login_name=?", ("briquer",)):
-        return
-    conn.execute(
-        "INSERT INTO staff_accounts(login_name, pass_hash, display, role_code) VALUES (?,?,?,?)",
-        ("briquer", hash_pass("peat-demo"), "压砖工长", "briquer"),
+    demo = (
+        ("briquer", "压砖工长", "briquer"),
+        ("viewer", "巡察", "viewer"),
+        ("foreman", "过磅值班长", "briquer"),
     )
-    conn.execute(
-        "INSERT INTO staff_accounts(login_name, pass_hash, display, role_code) VALUES (?,?,?,?)",
-        ("viewer", hash_pass("peat-demo"), "巡察", "viewer"),
-    )
+    for login_name, display, role_code in demo:
+        if store.fetchone(
+            conn, "SELECT id FROM staff_accounts WHERE login_name=?", (login_name,)
+        ):
+            continue
+        conn.execute(
+            "INSERT INTO staff_accounts(login_name, pass_hash, display, role_code) VALUES (?,?,?,?)",
+            (login_name, hash_pass("peat-demo"), display, role_code),
+        )
     conn.commit()
 
 

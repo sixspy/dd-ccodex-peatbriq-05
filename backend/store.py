@@ -214,6 +214,41 @@ CREATE TABLE IF NOT EXISTS stub_moisture_meter (
   last_pct REAL,
   updated_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS stub_belt_scale (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  linked INTEGER NOT NULL DEFAULT 0,
+  last_tons REAL,
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS scale_ton_records (
+  id INTEGER PRIMARY KEY,
+  record_code TEXT NOT NULL UNIQUE,
+  shift_id INTEGER NOT NULL REFERENCES press_shifts(id),
+  tons REAL NOT NULL,
+  source TEXT NOT NULL DEFAULT 'estimate',
+  is_shadow INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT '影子',
+  promoted_from INTEGER NOT NULL DEFAULT 0,
+  operator TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scale_lock_holders (
+  lock_name TEXT PRIMARY KEY,
+  holder TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scale_lock_traces (
+  id INTEGER PRIMARY KEY,
+  lock_name TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 """
 
 
@@ -341,6 +376,9 @@ def load_seed(conn: sqlite3.Connection) -> None:
     )
     conn.execute(
         "INSERT OR IGNORE INTO stub_moisture_meter(id, linked, last_pct, updated_at) VALUES (1,0,NULL,NULL)"
+    )
+    conn.execute(
+        "INSERT OR IGNORE INTO stub_belt_scale(id, linked, last_tons, updated_at) VALUES (1,0,NULL,NULL)"
     )
     conn.commit()
 

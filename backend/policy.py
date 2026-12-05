@@ -71,6 +71,10 @@ def handbook_blocks() -> list[dict]:
             "title": "争用",
             "body": "同一机次的结批与热值写口互斥。落败工班只记痕迹，不得覆盖正式证。",
         },
+        {
+            "title": "班末过磅",
+            "body": "皮带秤空读时正式吨表一笔不增；班末估算吨只许进影子吨匣，接通回执落地并齐套后才原子迁入正式栏，纸卡口头吨不得直抬正式栏。",
+        },
     ]
     return base + list(HANDBOOK_APPEND)
 
